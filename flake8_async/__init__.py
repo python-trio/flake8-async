@@ -106,7 +106,19 @@ def main() -> int:
         ]
     any_error = False
     for file in all_filenames:
-        plugin = Plugin.from_filename(file)
+        try:
+            plugin = Plugin.from_filename(file)
+        except SyntaxError as error:
+            location = file
+            if error.lineno is not None and error.offset is not None:
+                location = f"{file}:{error.lineno}:{error.offset}"
+            python_version = f"{sys.version_info.major}.{sys.version_info.minor}"
+            print(
+                f"{location}: SyntaxError (Python {python_version}): {error.msg}",
+                file=sys.stderr,
+            )
+            any_error = True
+            continue
         for error in sorted(plugin.run()):
             print(f"{file}:{error}")
             any_error = True
