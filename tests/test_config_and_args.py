@@ -143,6 +143,65 @@ def test_run_100_autofix(
     assert_autofixed(tmp_path)
 
 
+def test_run_flake8_async_per_file_disable(tmp_path: Path):
+    write_examplepy(tmp_path)
+    (tmp_path / "generated files").mkdir()
+    skipped = ["generated files/sample.py", "vendor.py"]
+    content = EXAMPLE_PY_TEXT + "trio.sleep(0)\n"
+    for name in skipped:
+        tmp_path.joinpath(name).write_text(content)
+
+    res = subprocess.run(
+        [
+            "flake8-async",
+            "--enable=ASYNC100,ASYNC115",
+            "--autofix=ASYNC100",
+            "--per-file-disable=generated files/*.py->ASYNC100\n"
+            "vendor.py->async10\nvendor.py->ASYNC115",
+            *skipped,
+            "./example.py",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    assert res.returncode == 1
+    assert not res.stderr
+    warnings = res.stdout.splitlines()
+    assert len(warnings) == 2
+    assert warnings[0].startswith("generated files/sample.py:4:1: ASYNC115 ")
+    assert warnings[1] == EXAMPLE_PY_ERROR.rstrip()
+    for name in skipped:
+        assert tmp_path.joinpath(name).read_text() == content
+    assert_autofixed(tmp_path)
+
+
+@pytest.mark.skipif(flake8 is None, reason="flake8 is not installed")
+@pytest.mark.parametrize(
+    "setting",
+    [
+        "per-file-ignores=ignored.py:ASYNC100",
+        "per-file-disable=\n    ignored.py->ASYNC100",
+    ],
+)
+def test_flake8_plugin_per_file_disable(tmp_path: Path, setting: str):
+    write_examplepy(tmp_path)
+    tmp_path.joinpath("ignored.py").write_text(EXAMPLE_PY_TEXT)
+    tmp_path.joinpath(".flake8").write_text(f"[flake8]\nselect=ASYNC100\n{setting}\n")
+
+    res = subprocess.run(
+        ["flake8", "--config=.flake8", "./ignored.py", "./example.py"],
+        cwd=tmp_path,
+        capture_output=True,
+        check=False,
+        text=True,
+    )
+    assert res.returncode == 1
+    assert not res.stderr
+    assert res.stdout == EXAMPLE_PY_ERROR
+
+
 def test_114_raises_on_invalid_parameter(capsys: pytest.CaptureFixture[str]):
     plugin = Plugin(ast.AST(), [])
     # argparse will reraise ArgumentTypeError as SystemExit
