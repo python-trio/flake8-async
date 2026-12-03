@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
@@ -36,6 +36,7 @@ class Options:
     anyio: bool
     asyncio: bool
     disable_noqa: bool
+    per_file_disable: dict[str, set[str]] = field(default_factory=dict[str, set[str]])
 
 
 class Statement(NamedTuple):

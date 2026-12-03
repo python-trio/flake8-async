@@ -20,6 +20,9 @@ import sys
 import tokenize
 import warnings
 from argparse import ArgumentParser, ArgumentTypeError, Namespace
+from dataclasses import replace
+from fnmatch import fnmatch
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import libcst as cst
@@ -124,8 +127,27 @@ class Plugin:
 
     @property
     def options(self) -> Options:
-        assert self._options is not None
-        return self._options
+        options = self._options
+        assert options is not None
+        if self.filename is None or not options.per_file_disable:
+            return options
+
+        basename = Path(self.filename).name
+        # Match the input path without following symlinks.
+        path = os.path.abspath(self.filename)  # noqa: PTH100
+        disabled_codes: set[str] = set()
+        for pattern, codes in options.per_file_disable.items():
+            absolute_pattern = os.path.abspath(pattern)  # noqa: PTH100
+            if fnmatch(basename, pattern) or fnmatch(path, absolute_pattern):
+                disabled_codes.update(codes)
+
+        if not disabled_codes:
+            return options
+        return replace(
+            options,
+            enabled_codes=options.enabled_codes - disabled_codes,
+            autofix_codes=options.autofix_codes - disabled_codes,
+        )
 
     def __init__(
         self, tree: ast.AST, lines: Sequence[str], filename: str | None = None
@@ -159,18 +181,19 @@ class Plugin:
         return plugin
 
     def run(self) -> Iterable[Error]:
+        options = self.options
         # when run as a flake8 plugin, flake8 handles suppressing errors from `noqa`.
         # it's therefore important we don't suppress any errors for compatibility with
         # flake8-noqa
         if not self.standalone:
-            self.options.disable_noqa = True
+            options.disable_noqa = True
 
-        cst_runner = Flake8AsyncRunner_cst(self.options, self.module)
+        cst_runner = Flake8AsyncRunner_cst(options, self.module)
         # any noqa'd errors are suppressed upon being generated
         yield from cst_runner.run()
 
-        problems_ast = Flake8AsyncRunner.run(self._tree, self.options)
-        if self.options.disable_noqa:
+        problems_ast = Flake8AsyncRunner.run(self._tree, options)
+        if options.disable_noqa:
             yield from problems_ast
             return
 
@@ -244,7 +267,10 @@ class Plugin:
             type=parse_per_file_disable,
             default={},
             required=False,
-            help=("..."),
+            help=(
+                "Disable codes for matching filenames. "
+                'Use one "glob->CODE,CODE" mapping per line.'
+            ),
         )
         add_argument(
             "--autofix",
@@ -425,6 +451,10 @@ class Plugin:
             anyio=options.anyio,
             asyncio=options.asyncio,
             disable_noqa=options.disable_noqa,
+            per_file_disable={
+                pattern: set(get_matching_codes(codes, all_codes))
+                for pattern, codes in options.per_file_disable.items()
+            },
         )
 
 
@@ -458,14 +488,10 @@ def parse_async200_dict(raw_value: str) -> dict[str, str]:
     return res
 
 
-# not run if flake8 is installed
-# TODO: this is not tested at all atm, I'm not even sure if it works
-def parse_per_file_disable(  # pragma: no cover
-    raw_value: str,
-) -> dict[str, tuple[str, ...]]:
+def parse_per_file_disable(raw_value: str) -> dict[str, tuple[str, ...]]:
     res: dict[str, tuple[str, ...]] = {}
     splitter = "->"
-    values = [s.strip() for s in raw_value.split(" \t\n") if s.strip()]
+    values = [s.strip() for s in raw_value.splitlines() if s.strip()]
     for value in values:
         split_values = list(map(str.strip, value.split(splitter)))
         if len(split_values) != 2:
@@ -475,5 +501,9 @@ def parse_per_file_disable(  # pragma: no cover
                 f"Invalid number ({len(split_values)-1}) of splitter "
                 f"tokens {splitter!r} in {value!r}"
             )
-        res[split_values[0]] = tuple(split_values[1].split(","))
+        pattern, code_list = split_values
+        codes = tuple(comma_separated_list(code_list))
+        if not pattern or not codes:
+            raise ArgumentTypeError(f"Expected a file pattern and codes in {value!r}")
+        res[pattern] = res.get(pattern, ()) + codes
     return res

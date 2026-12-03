@@ -162,6 +162,30 @@ Example
 
     disable=ASYNC91,ASYNC117
 
+``per-file-disable``
+--------------------
+
+Disable error codes and their autofixes for matching files. A pattern can
+match a basename, an absolute path, or a path relative to the current working
+directory. Each mapping uses ``pattern->CODE,CODE`` and accepts code prefixes
+like ``disable``. Codes from every matching mapping are combined.
+
+In a Flake8 configuration file, put each mapping on a separate line.
+
+.. code-block:: ini
+
+    [flake8]
+    per-file-disable =
+        tests/*.py->ASYNC100,ASYNC115
+        example.py->ASYNC2
+
+In standalone mode, quote the option value so the shell passes the pattern
+and arrow through to ``flake8-async``.
+
+.. code-block:: sh
+
+    flake8-async --per-file-disable='tests/*.py->ASYNC100,ASYNC115'
+
 .. _autofix:
 
 ``autofix``
