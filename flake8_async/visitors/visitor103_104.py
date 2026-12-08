@@ -26,24 +26,20 @@ _suggestion_dict: dict[tuple[str, ...], str] = {
 }
 # TODO: ugly
 for a, b in (("anyio", "trio"), ("anyio", "asyncio"), ("asyncio", "trio")):
-    _suggestion_dict[(a, b)] = (
-        "[" + "/".join((_suggestion_dict[(a,)], _suggestion_dict[(b,)])) + "]"
+    _suggestion_dict[a, b] = (
+        "[" + "/".join((_suggestion_dict[a,], _suggestion_dict[b,])) + "]"
     )
 _suggestion_dict[
-    (
-        "anyio",
-        "asyncio",
-        "trio",
-    )
+    "anyio",
+    "asyncio",
+    "trio",
 ] = (
     "["
-    + "|".join(
-        (
-            _suggestion_dict[("anyio",)],
-            _suggestion_dict[("asyncio",)],
-            _suggestion_dict[("trio",)],
-        )
-    )
+    + "|".join((
+        _suggestion_dict["anyio",],
+        _suggestion_dict["asyncio",],
+        _suggestion_dict["trio",],
+    ))
     + "]"
 )
 
